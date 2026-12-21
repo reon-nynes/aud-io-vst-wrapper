@@ -1,0 +1,3 @@
+[submodule "external/aud-io"]
+	path = external/aud-io
+	url = https://github.com/audcore/aud-io.git
