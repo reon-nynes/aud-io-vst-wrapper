@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<installer-gui-script minSpecVersion="1">
+    <title>AudIO Wrapper</title>
+    <organization>reon-nynes</organization>
+    <options customize="never" require-scripts="false" hostArchitectures="arm64,x86_64"/>
+    <domains enable_anywhere="false" enable_currentUserHome="false" enable_localSystem="true"/>
+    <welcome file="welcome.html"/>
+    <readme file="readme.html"/>
+    <license file="license.html"/>
+    <choices-outline>
+        <line choice="default">
+            <line choice="com.audiowrapper.vst3.pkg"/>
+        </line>
+    </choices-outline>
+    <choice id="default"/>
+    <choice id="com.audiowrapper.vst3.pkg" visible="false" title="AudIO Wrapper">
+        <pkg-ref id="com.audiowrapper.vst3.pkg"/>
+    </choice>
+    <pkg-ref id="com.audiowrapper.vst3.pkg" version="0.1.0" onConclusion="none">AudIO-Wrapper-component.pkg</pkg-ref>
+</installer-gui-script>

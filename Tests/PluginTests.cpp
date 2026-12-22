@@ -1,9 +1,12 @@
 #include "PluginProcessor.h"
+#include <juce_events/juce_events.h>
 #include <aud_io.hpp>
 #include <iostream>
 #include <stdexcept>
+#if defined(_WIN32)
 #define NOMINMAX
 #include <windows.h>
+#endif
 
 #define CHECK(condition) do { if (!(condition)) throw std::runtime_error(#condition); } while (false)
 
@@ -120,12 +123,16 @@ static void testRouting(const juce::String& name, int channels)
 
 static void dispatchEvents()
 {
+#if defined(_WIN32)
     MSG message;
     while (PeekMessage(&message, nullptr, 0, 0, PM_REMOVE))
     {
         TranslateMessage(&message);
         DispatchMessage(&message);
     }
+#else
+    juce::Timer::callPendingTimersSynchronously();
+#endif
 }
 
 static void testEditor(const juce::String& name)
@@ -143,21 +150,21 @@ static void testEditor(const juce::String& name)
     field->setText("Draft");
     field->keyPressed(juce::KeyPress(juce::KeyPress::returnKey));
     field->focusLost(juce::Component::focusChangedByMouseClick);
-    pass->triggerClick();
+    pass->setToggleState(!pass->getToggleState(), juce::sendNotificationSync);
     dispatchEvents();
     CHECK(processor.sourceName() == name);
     CHECK(!processor.passthrough->get());
-    field->keyPressed(juce::KeyPress(juce::KeyPress::escapeKey));
+    field->onEscapeKey();
     dispatchEvents();
     CHECK(field->getText() == name);
     field->setText("no spaces");
-    apply->triggerClick();
+    apply->onClick();
     dispatchEvents();
     CHECK(processor.sourceName() == name);
     CHECK(aud_io::get_source(name.toStdString()));
     const auto next = name + "-new";
     field->setText(next);
-    apply->triggerClick();
+    apply->onClick();
     dispatchEvents();
     CHECK(processor.sourceName() == next);
     CHECK(!aud_io::get_source(name.toStdString()));
@@ -169,6 +176,7 @@ static void testEditor(const juce::String& name)
     CHECK(aud_io::get_source(name.toStdString()).value().generation == generation);
     field->setText(next);
     CHECK(processor.applyName(name + "-external").wasOk());
+    dispatchEvents();
     apply->onClick();
     CHECK(processor.sourceName() == name + "-external" && field->getText() == next);
     apply->onClick();
