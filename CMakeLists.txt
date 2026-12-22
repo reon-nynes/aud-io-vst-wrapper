@@ -2,11 +2,14 @@ cmake_minimum_required(VERSION 3.24)
 set(AUDIO_WRAPPER_VERSION "0.1.0" CACHE STRING "Version embedded in the VST3 bundle")
 project(AudIoWrapper VERSION ${AUDIO_WRAPPER_VERSION} LANGUAGES C CXX)
 
-if(NOT WIN32 OR NOT CMAKE_SIZEOF_VOID_P EQUAL 8)
-    message(FATAL_ERROR "AudIO Wrapper requires Windows x64.")
+if(NOT (WIN32 OR APPLE) OR NOT CMAKE_SIZEOF_VOID_P EQUAL 8)
+    message(FATAL_ERROR "AudIO Wrapper requires a 64-bit Windows or macOS build.")
 endif()
 if(NOT EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/external/aud-io/src/aud_io.cpp")
     message(FATAL_ERROR "Run git submodule update --init --recursive before configuring.")
+endif()
+if(APPLE AND NOT EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/Source/aud_io_posix.cpp")
+    message(FATAL_ERROR "The macOS AudIO backend is missing from Source/aud_io_posix.cpp.")
 endif()
 
 include(FetchContent)
@@ -17,11 +20,18 @@ FetchContent_MakeAvailable(JUCE)
 set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
 
 # Use the SDK's static configuration so the host never has to locate a separate DLL.
-add_library(AudIO STATIC external/aud-io/src/aud_io.cpp)
+if(WIN32)
+    set(AUD_IO_SOURCE external/aud-io/src/aud_io.cpp)
+else()
+    set(AUD_IO_SOURCE Source/aud_io_posix.cpp)
+endif()
+add_library(AudIO STATIC ${AUD_IO_SOURCE})
 target_compile_features(AudIO PUBLIC cxx_std_20)
 target_include_directories(AudIO PUBLIC external/aud-io/include)
 target_compile_definitions(AudIO PUBLIC AUD_IO_STATIC)
-target_link_libraries(AudIO PRIVATE bcrypt advapi32 shell32 ole32)
+if(WIN32)
+    target_link_libraries(AudIO PRIVATE bcrypt advapi32 shell32 ole32)
+endif()
 
 juce_add_plugin(AudIoWrapper
     COMPANY_NAME "reon-nynes"

@@ -4,3 +4,6 @@
 /CMakeUserPresets.json
 /docs/
 /.superpowers/
+/outputs/
+/work/
+.DS_Store
