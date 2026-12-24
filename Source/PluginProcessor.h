@@ -6,6 +6,7 @@
 #include <atomic>
 #include <memory>
 #include <mutex>
+#include <optional>
 
 class PluginProcessor final : public juce::AudioProcessor
 {
@@ -15,6 +16,7 @@ public:
     juce::String sourceName() const;
     juce::String sendError() const;
     juce::Result applyName(const juce::String& name, const juce::String& expected = {});
+    void updateTrackProperties(const TrackProperties&) override;
 
     void prepareToPlay(double sampleRate, int blockSize) override;
     void releaseResources() override;
@@ -38,10 +40,14 @@ public:
     void changeProgramName(int, const juce::String&) override {}
 
 private:
+    juce::Result setSourceNameLocked(const juce::String& name);
     juce::Result openSender(const juce::String& name);
 
     mutable std::mutex control;
     juce::String assignedName { "AudIO" };
+    std::optional<juce::String> lastTrackName;
+    bool explicitName = false;
+    bool trackRenameFailed = false;
     aud_io_format format {};
     using Sender = std::unique_ptr<aud_io_sender, decltype(&aud_io_sender_close)>;
     Sender sender { nullptr, aud_io_sender_close };

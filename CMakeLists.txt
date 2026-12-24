@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.24)
-set(AUDIO_WRAPPER_VERSION "0.1.0" CACHE STRING "Version embedded in the VST3 bundle")
+set(AUDIO_WRAPPER_VERSION "0.1.1" CACHE STRING "Version embedded in the VST3 bundle")
 project(AudIoWrapper VERSION ${AUDIO_WRAPPER_VERSION} LANGUAGES C CXX)
 
 if(NOT WIN32 OR NOT CMAKE_SIZEOF_VOID_P EQUAL 8)

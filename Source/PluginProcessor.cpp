@@ -1,11 +1,35 @@
 #include "PluginProcessor.h"
+#include <string>
 #include <string_view>
+#include <utility>
+
+static constexpr std::string_view allowed = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789_-";
 
 static bool validName(std::string_view name)
 {
     return !name.empty() && name.size() <= 64 && name.front() != '-' && name.front() != '_'
-        && name.find_first_not_of("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789_-")
-               == std::string_view::npos;
+        && name.find_first_not_of(allowed) == std::string_view::npos;
+}
+
+static juce::String trackSourceName(const juce::String& track)
+{
+    std::string name;
+    bool separator = false;
+    for (char c : track.toStdString())
+    {
+        if (allowed.find(c) == std::string_view::npos || (name.empty() && (c == '-' || c == '_')))
+        {
+            separator = !name.empty();
+            continue;
+        }
+        if (name.size() + (separator ? 2 : 1) > 64)
+            break;
+        if (separator)
+            name += '_';
+        name += c;
+        separator = false;
+    }
+    return name.empty() ? juce::String("AudIO") : juce::String(name);
 }
 
 PluginProcessor::PluginProcessor()
@@ -35,6 +59,8 @@ juce::String PluginProcessor::sendError() const
     const std::lock_guard lock(control);
     if (format.channels != 0 && !sender)
         return "Cannot start AudIO. Press Apply to retry.";
+    if (trackRenameFailed)
+        return "Could not follow the track name. Previous source retained.";
     return writeFailed.load() ? "AudIO could not send audio." : juce::String();
 }
 
@@ -46,6 +72,44 @@ juce::Result PluginProcessor::applyName(const juce::String& name, const juce::St
     const std::lock_guard lock(control);
     if (expected.isNotEmpty() && expected != assignedName)
         return juce::Result::fail("Source changed. Check the name and press Apply again.");
+    const auto result = setSourceNameLocked(name);
+    if (result.wasOk() || !sender)
+        explicitName = true;
+    trackRenameFailed = false;
+    return result;
+}
+
+void PluginProcessor::updateTrackProperties(const TrackProperties& properties)
+{
+    if (!properties.name)
+        return;
+
+    {
+        const std::lock_guard lock(control);
+        if (properties.name == lastTrackName && !trackRenameFailed)
+            return;
+
+        // Hosts may restore a saved source before delivering the first track name.
+        const auto previousTrack = std::exchange(lastTrackName, properties.name);
+        if (!previousTrack && explicitName)
+            return;
+
+        // Keep an assigned duplicate suffix when two track names sanitize identically.
+        const auto name = trackSourceName(*properties.name);
+        if (previousTrack && !explicitName && !trackRenameFailed && name == trackSourceName(*previousTrack))
+            return;
+
+        explicitName = false;
+        const auto previous = assignedName;
+        trackRenameFailed = setSourceNameLocked(name).failed() && sender != nullptr;
+        if (previous == assignedName)
+            return;
+    }
+    updateHostDisplay(juce::AudioProcessorListener::ChangeDetails().withNonParameterStateChanged(true));
+}
+
+juce::Result PluginProcessor::setSourceNameLocked(const juce::String& name)
+{
     if (!sender)
         assignedName = name;
     if (format.channels != 0 && (!sender || name != assignedName))
