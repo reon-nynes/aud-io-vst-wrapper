@@ -24,7 +24,7 @@ target_compile_definitions(AudIO PUBLIC AUD_IO_STATIC)
 target_link_libraries(AudIO PRIVATE bcrypt advapi32 shell32 ole32)
 
 juce_add_plugin(AudIoWrapper
-    COMPANY_NAME "reon-nynes"
+    COMPANY_NAME "Nytera"
     COMPANY_EMAIL "reon.nynes@gmail.com"
     COMPANY_WEBSITE "https://github.com/reon-nynes/aud-io-vst-wrapper"
     BUNDLE_ID "com.audiowrapper.vst3"
