@@ -9,7 +9,21 @@ A Windows x64 VST3 effect that shares a DAW track with [AudIO](https://github.co
 1. Copy the **entire `AudIO Wrapper.vst3` folder** into `C:\Program Files\Common Files\VST3\` or a VST3 directory scanned by your host. The bundle includes the AudIO sender. No separate AudIO DLL is needed.
 2. Rescan plug-ins, insert **AudIO Wrapper** on a track, and run audio through it.
 3. In the receiving app, select the exact source name shown in the plug-in. A track named `Bass` starts as `AudIO_Bass` if the host supplies its name. If the source name is busy, AudIO adds a suffix such as `_1`.
-4. Leave **Pass audio through to DAW** checked to keep hearing the track downstream. Uncheck it to send only to AudIO. This silences the DAW output even if sending fails. Host bypass passes audio through and stops sending.
+4. Choose a **Mode** and start playback. New instances use **Passthrough (Mute on Playback)**.
+
+## Mode
+
+| Mode | AudIO during playback | DAW during playback | DAW when stopped | DAW during offline render |
+| --- | --- | --- | --- | --- |
+| Disable | Off | Pass | Pass | Pass |
+| Passthrough (Mute on Playback) | Send | Mute | Pass | Pass |
+| Passthrough (Mute All) | Send | Mute | Mute | Mute |
+
+Both Passthrough modes send the input to AudIO before muting the DAW output. The output stays muted during playback even if sending fails. Host bypass behaves like **Disable**.
+
+The plug-in sends no frames while the transport is stopped or during an offline render. The source may remain visible in the receiver so you can switch modes without reconnecting. Render detection depends on the host's offline flag. If a host reports a real-time export as playback, select **Disable** to keep audio in that export.
+
+**Upgrading from v0.1.2 or earlier** keeps the previous DAW output. Projects saved with **Pass audio through to DAW** checked load in **Disable**, so choose a Passthrough mode to resume sending. Unchecked instances load in **Passthrough (Mute All)**. Check any automation for the old switch and reassign it to **Mode**.
 
 ## Source names
 
@@ -17,7 +31,7 @@ The plug-in adds `AudIO_` on insertion and follows track renames reported by the
 
 The plug-in skips leading characters up to the first ASCII letter or digit, keeps letters, digits, hyphens and underscores, and replaces runs of unsupported characters between them with one underscore. The 64-character limit includes the prefix.
 
-To override the name, type it and click **Apply**. Press Escape or close the editor to discard a draft. The DAW project saves the assigned name and passthrough setting. Manual names and names saved by older versions keep their original spelling until the host reports a different track name. After any source rename, select the new name in the receiver.
+To override the name, type it and click **Apply**. Press Escape or close the editor to discard a draft. The DAW project saves the assigned name and mode. Manual names and names saved by older versions keep their original spelling until the host reports a different track name. After any source rename, select the new name in the receiver.
 
 Share names are case-sensitive and contain 1–64 ASCII characters. Start with a letter or digit. Subsequent characters may also include `-` and `_`. Invalid edits leave the current source running.
 
@@ -34,7 +48,7 @@ end
 
 ## Receiving audio
 
-The receiving program must support AudIO. This plug-in does not register a Windows recording device. Other AudIO programs can discover and receive a live source without a connection prompt. Audio flows while the host processes the track, even with the editor closed. A suspended track or a host that skips processing will stop the feed. Use real-time playback for live monitoring.
+The receiving program must support AudIO. This plug-in does not register a Windows recording device. Other AudIO programs can discover and receive a live source without a connection prompt. Sending continues during playback with the editor closed. A suspended track or a host that skips processing will stop the feed. If the plug-in receives no playhead position, it treats real-time processing as playback.
 
 ## Build
 
@@ -48,7 +62,7 @@ cmake --build build --config Release --target AudIoWrapper_VST3 --parallel
 
 Find the bundle in `build/AudIoWrapper_artefacts/Release/VST3/AudIO Wrapper.vst3`. The first configure downloads [JUCE 9.0.7](https://github.com/juce-framework/JUCE/releases/tag/9.0.7). The build statically links the pinned [AudIO submodule](external/aud-io) and includes its [MIT notice](external/aud-io/LICENSE) in the bundle.
 
-The **Source.tar.gz** release asset includes both dependencies. To build from that archive, skip the Git step and add `"-DFETCHCONTENT_SOURCE_DIR_JUCE=$PWD/juce-src"` to the configure command. To reproduce a specific release, pass its numeric version with `"-DAUDIO_WRAPPER_VERSION=0.1.2"`, replacing `0.1.2` as needed.
+The **Source.tar.gz** release asset includes both dependencies. To build from that archive, skip the Git step and add `"-DFETCHCONTENT_SOURCE_DIR_JUCE=$PWD/juce-src"` to the configure command. To reproduce a specific release, pass its numeric version with `"-DAUDIO_WRAPPER_VERSION=0.1.3"`, replacing `0.1.3` as needed.
 
 ## Test
 
@@ -58,7 +72,7 @@ cmake --build build --config Release --target PluginTests --parallel
 ctest --test-dir build -C Release --output-on-failure
 ```
 
-Tests use real AudIO senders and receivers under temporary names. They check sample order, the two passthrough modes, host bypass, block sizes, format changes, source naming, saved state and editor interaction. For a manual cross-process check, run the SDK's `list` example to find the source, then its `receiver` example with that name. The frame count should increase in both passthrough modes.
+Tests use real AudIO senders and receivers under temporary names. They check all three modes during playback, stop and offline rendering, plus sample order, host bypass, block sizes, format changes, source naming, saved state, migration and editor interaction. For a manual cross-process check, run the SDK's `list` example to find the source, then its `receiver` example with that name. The frame count should increase during playback in both Passthrough modes.
 
 ## License
 

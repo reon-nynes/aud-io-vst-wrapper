@@ -8,6 +8,9 @@ static constexpr size_t maxNameLength = 64;
 static constexpr std::string_view sourcePrefix = "AudIO_";
 static constexpr auto defaultSourceName = "AudIO_Source";
 
+// The choice indices are also stored in AIW2 project state.
+enum Mode { disable = 0, muteOnPlayback = 1, muteAll = 2 };
+
 static bool validName(std::string_view name)
 {
     return !name.empty() && name.size() <= maxNameLength && name.front() != '-' && name.front() != '_'
@@ -44,10 +47,11 @@ PluginProcessor::PluginProcessor()
     : AudioProcessor(BusesProperties()
           .withInput("Input", juce::AudioChannelSet::stereo(), true)
           .withOutput("Output", juce::AudioChannelSet::stereo(), true)),
-      passthrough(new juce::AudioParameterBool({ "passthrough", 1 }, "Passthrough", true)),
+      mode(new juce::AudioParameterChoice({ "mode", 1 }, "Mode",
+          { "Disable", "Passthrough (Mute on Playback)", "Passthrough (Mute All)" }, muteOnPlayback)),
       assignedName(defaultSourceName)
 {
-    addParameter(passthrough);
+    addParameter(mode);
 }
 
 bool PluginProcessor::isBusesLayoutSupported(const BusesLayout& layout) const
@@ -165,10 +169,26 @@ void PluginProcessor::releaseResources()
     writeFailed.store(false);
 }
 
+static bool transportPlaying(juce::AudioPlayHead* playHead)
+{
+    if (playHead != nullptr)
+        if (const auto position = playHead->getPosition())
+            return position->getIsPlaying();
+
+    // Allow live audio in hosts that provide no transport information.
+    return true;
+}
+
 void PluginProcessor::processBlock(juce::AudioBuffer<float>& audio, juce::MidiBuffer&)
 {
+    const int currentMode = mode->getIndex();
+    if (currentMode == disable)
+        return;
+
+    // Hosts can report a rolling transport during an offline bounce.
+    const bool playback = !isNonRealtime() && transportPlaying(getPlayHead());
     const int channels = audio.getNumChannels();
-    if (sender && (channels == 1 || channels == 2))
+    if (playback && sender && (channels == 1 || channels == 2))
     {
         for (int offset = 0; offset < audio.getNumSamples(); offset += maxFrames)
         {
@@ -188,7 +208,7 @@ void PluginProcessor::processBlock(juce::AudioBuffer<float>& audio, juce::MidiBu
             writeFailed.store(written != (uint32_t) frames, std::memory_order_relaxed);
         }
     }
-    if (!passthrough->get())
+    if (playback || currentMode == muteAll)
         audio.clear();
 }
 
@@ -196,9 +216,9 @@ void PluginProcessor::getStateInformation(juce::MemoryBlock& data)
 {
     const auto name = sourceName();
     juce::MemoryOutputStream out(data, false);
-    out.write("AIW1", 4);
+    out.write("AIW2", 4);
     out.writeByte(static_cast<char>(name.length()));
-    out.writeBool(passthrough->get());
+    out.writeByte(static_cast<char>(mode->getIndex()));
     out.write(name.toRawUTF8(), name.getNumBytesAsUTF8());
 }
 
@@ -209,11 +229,17 @@ void PluginProcessor::setStateInformation(const void* data, int size)
 
     const std::string_view state(static_cast<const char*>(data), size);
     const auto name = state.substr(6);
-    if (!state.starts_with("AIW1") || state[4] != size - 6
-        || (state[5] != 0 && state[5] != 1) || !validName(name))
+    if (state[4] != size - 6 || !validName(name))
         return;
 
-    *passthrough = state[5] != 0;
+    const auto value = static_cast<unsigned char>(state[5]);
+    if (state.starts_with("AIW2") && value <= muteAll)
+        *mode = value;
+    else if (state.starts_with("AIW1") && value <= 1)
+        *mode = value ? disable : muteAll; // Preserve the old DAW output.
+    else
+        return;
+
     applyName(juce::String(name.data(), name.size()));
 }
 

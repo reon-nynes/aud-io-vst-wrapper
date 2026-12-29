@@ -7,11 +7,13 @@
 
 #define CHECK(condition) do { if (!(condition)) throw std::runtime_error(#condition); } while (false)
 
+enum ModeIndex { disabled, muteOnPlayback, muteAll };
+
 static void testNamesAndState(const juce::String& name)
 {
     PluginProcessor first, second;
     CHECK(first.sourceName() == "AudIO_Source");
-    CHECK(first.passthrough->get());
+    CHECK(first.mode->getIndex() == muteOnPlayback);
     CHECK(first.applyName(name).wasOk());
     CHECK(second.applyName(name).wasOk());
     first.prepareToPlay(48000, 256);
@@ -27,7 +29,7 @@ static void testNamesAndState(const juce::String& name)
     CHECK(first.applyName(name).wasOk());
     CHECK(aud_io::get_source(name.toStdString()).value().generation == source->generation);
 
-    *second.passthrough = false;
+    *second.mode = muteAll;
     juce::MemoryBlock saved;
     second.getStateInformation(saved);
     second.releaseResources();
@@ -36,7 +38,7 @@ static void testNamesAndState(const juce::String& name)
     unavailable.prepareToPlay(0, 256);
     CHECK(unavailable.sendError().isNotEmpty());
     unavailable.setStateInformation(saved.getData(), (int) saved.getSize());
-    CHECK(!unavailable.passthrough->get());
+    CHECK(unavailable.mode->getIndex() == muteAll);
     CHECK(unavailable.sourceName() == name + "_1");
     unavailable.prepareToPlay(48000, 256);
     CHECK(unavailable.sendError().isEmpty());
@@ -46,21 +48,53 @@ static void testNamesAndState(const juce::String& name)
     CHECK(!aud_io::get_source(name.toStdString()));
     const auto original = aud_io::get_source(first.sourceName().toStdString()).value();
     first.setStateInformation(saved.getData(), (int) saved.getSize() - 1);
-    CHECK(first.sourceName() == original.name && first.passthrough->get());
-    // Corrupt the version, name length, passthrough flag and first name byte.
+    CHECK(first.sourceName() == original.name && first.mode->getIndex() == muteOnPlayback);
+    // Corrupt the version, name length, mode and first name byte.
     for (int index : { 3, 4, 5, 6 })
     {
         auto corrupt = saved;
         corrupt[index] = 0xff;
         first.setStateInformation(corrupt.getData(), (int) corrupt.getSize());
-        CHECK(first.sourceName() == original.name && first.passthrough->get());
+        CHECK(first.sourceName() == original.name && first.mode->getIndex() == muteOnPlayback);
         CHECK(aud_io::get_source(original.name).value().generation == original.generation);
     }
     first.setStateInformation(saved.getData(), (int) saved.getSize());
     first.setStateInformation("bad", 3);
-    CHECK(!first.passthrough->get());
+    CHECK(first.mode->getIndex() == muteAll);
     CHECK(first.sourceName() == name + "_1");
     CHECK(aud_io::get_source((name + "_1").toStdString()));
+}
+
+static void testModeState()
+{
+    PluginProcessor processor;
+    CHECK(processor.applyName("Saved").wasOk());
+    for (auto mode : { disabled, muteOnPlayback, muteAll })
+    {
+        *processor.mode = mode;
+        juce::MemoryBlock saved;
+        processor.getStateInformation(saved);
+        CHECK(saved.getSize() == 11 && saved[3] == '2' && saved[5] == mode);
+        *processor.mode = (mode + 1) % 3;
+        processor.setStateInformation(saved.getData(), (int) saved.getSize());
+        CHECK(processor.mode->getIndex() == mode);
+    }
+
+    // AIW1 saved a boolean. Preserve the old DAW output on project load.
+    char legacy[] = { 'A', 'I', 'W', '1', 3, 1, 'O', 'l', 'd' };
+    processor.setStateInformation(legacy, sizeof legacy);
+    CHECK(processor.sourceName() == "Old" && processor.mode->getIndex() == disabled);
+    legacy[5] = 0;
+    processor.setStateInformation(legacy, sizeof legacy);
+    CHECK(processor.mode->getIndex() == muteAll);
+    legacy[6] = 'X';
+    legacy[5] = 2;
+    processor.setStateInformation(legacy, sizeof legacy);
+    CHECK(processor.sourceName() == "Old" && processor.mode->getIndex() == muteAll);
+    legacy[3] = '2';
+    legacy[5] = 3;
+    processor.setStateInformation(legacy, sizeof legacy);
+    CHECK(processor.sourceName() == "Old" && processor.mode->getIndex() == muteAll);
 }
 
 static void testTrackNames(const juce::String& name)
@@ -129,9 +163,17 @@ static float sample(int frame, int channel)
     return (channel == 0 ? 1.0f : -1.0f) * (1 + frame % 127) / 128.0f;
 }
 
+struct TestPlayHead final : juce::AudioPlayHead
+{
+    juce::Optional<PositionInfo> position;
+    juce::Optional<PositionInfo> getPosition() const override { return position; }
+};
+
 static void testRouting(const juce::String& name, int channels)
 {
+    TestPlayHead playHead;
     PluginProcessor processor;
+    processor.setPlayHead(&playHead);
     processor.setPlayConfigDetails(channels, channels, 48000, 256);
     CHECK(processor.applyName(name).wasOk());
     juce::MidiBuffer midi;
@@ -143,10 +185,10 @@ static void testRouting(const juce::String& name, int channels)
         CHECK(receiver.source_format().sample_rate == rate);
         CHECK(receiver.source_format().channels == channels);
         CHECK(receiver.source_format().sample_type == AUD_IO_F32);
-        for (bool pass : { true, false })
+        for (auto mode : { disabled, muteOnPlayback, muteAll })
         {
-            *processor.passthrough = pass;
-            for (int size : { 0, 256, 8193 })
+            *processor.mode = mode;
+            auto checkBlock = [&] (int size, bool send, bool mute)
             {
                 juce::AudioBuffer<float> audio(channels, size);
                 for (int c = 0; c < channels; ++c)
@@ -157,15 +199,29 @@ static void testRouting(const juce::String& name, int channels)
                 {
                     const int count = std::min(size - pos, 8192);
                     std::vector<float> pcm(count * channels);
-                    CHECK(receiver.read_native(pcm.data(), pcm.size() * sizeof(float), count).frames == count);
+                    CHECK(receiver.read_native(pcm.data(), pcm.size() * sizeof(float), count).frames == (send ? count : 0));
                     for (int i = 0; i < count; ++i)
                         for (int c = 0; c < channels; ++c)
                         {
-                            CHECK(pcm[i * channels + c] == sample(i + pos, c));
-                            CHECK(audio.getSample(c, i + pos) == (pass ? sample(i + pos, c) : 0.0f));
+                            if (send)
+                                CHECK(pcm[i * channels + c] == sample(i + pos, c));
+                            CHECK(audio.getSample(c, i + pos) == (mute ? 0.0f : sample(i + pos, c)));
                         }
                 }
-            }
+            };
+
+            const bool enabled = mode != disabled;
+            playHead.position.emplace().setIsPlaying(true);
+            for (int size : { 0, 256, 8193 })
+                checkBlock(size, enabled, enabled);
+            // Offline rendering takes priority even when the host reports playback.
+            processor.setNonRealtime(true);
+            checkBlock(256, false, mode == muteAll);
+            processor.setNonRealtime(false);
+            playHead.position->setIsPlaying(false);
+            checkBlock(256, false, mode == muteAll);
+            playHead.position.reset();
+            checkBlock(256, enabled, enabled);
         }
         juce::AudioBuffer<float> bypass(channels, 1);
         bypass.setSample(0, 0, 0.25f);
@@ -198,16 +254,23 @@ static void testEditor(const juce::String& name)
     CHECK(editor != nullptr);
     auto* field = dynamic_cast<juce::TextEditor*>(editor->findChildWithID("source"));
     auto* apply = dynamic_cast<juce::TextButton*>(editor->findChildWithID("apply"));
-    auto* pass = dynamic_cast<juce::ToggleButton*>(editor->findChildWithID("passthrough"));
-    CHECK(field && apply && pass);
+    auto* mode = dynamic_cast<juce::ComboBox*>(editor->findChildWithID("mode"));
+    CHECK(field && apply && mode);
+    CHECK(mode->getNumItems() == 3 && mode->getSelectedItemIndex() == muteOnPlayback);
+    CHECK(mode->getItemText(disabled).equalsIgnoreCase("Disable"));
+    CHECK(mode->getItemText(muteOnPlayback).equalsIgnoreCase("Passthrough (Mute on Playback)"));
+    CHECK(mode->getItemText(muteAll).equalsIgnoreCase("Passthrough (Mute All)"));
+    *processor.mode = disabled;
+    dispatchEvents();
+    CHECK(mode->getSelectedItemIndex() == disabled);
     CHECK(field->getText() == name);
     field->setText("Draft");
     field->keyPressed(juce::KeyPress(juce::KeyPress::returnKey));
     field->focusLost(juce::Component::focusChangedByMouseClick);
-    pass->triggerClick();
+    mode->setSelectedItemIndex(muteAll, juce::sendNotificationSync);
     dispatchEvents();
     CHECK(processor.sourceName() == name);
-    CHECK(!processor.passthrough->get());
+    CHECK(processor.mode->getIndex() == muteAll);
     field->keyPressed(juce::KeyPress(juce::KeyPress::escapeKey));
     dispatchEvents();
     CHECK(field->getText() == name);
@@ -256,6 +319,7 @@ int main() try
     testTrackNames(name);
     testEditor(name);
     testNamesAndState(name);
+    testModeState();
     testRouting(name, 1);
     testRouting(name, 2);
     std::cout << "All plug-in checks passed\n";

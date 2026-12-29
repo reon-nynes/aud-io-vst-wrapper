@@ -6,7 +6,7 @@ class Editor final : public juce::AudioProcessorEditor, private juce::Timer
 {
 public:
     explicit Editor(PluginProcessor& p)
-        : AudioProcessorEditor(p), owner(p), attachment(*p.passthrough, pass)
+        : AudioProcessorEditor(p), owner(p)
     {
         field.setComponentID("source");
         field.setTitle("Source name");
@@ -41,15 +41,21 @@ public:
         };
         addAndMakeVisible(apply);
 
-        pass.setComponentID("passthrough");
-        pass.setColour(juce::ToggleButton::textColourId, text);
-        pass.setColour(juce::ToggleButton::tickColourId, accent);
-        addAndMakeVisible(pass);
+        mode.setComponentID("mode");
+        mode.setTitle("Mode");
+        mode.setColour(juce::ComboBox::backgroundColourId, juce::Colour(0xff10151b));
+        mode.setColour(juce::ComboBox::outlineColourId, juce::Colour(0xff46515b));
+        mode.setColour(juce::ComboBox::focusedOutlineColourId, accent);
+        mode.setColour(juce::ComboBox::arrowColourId, accent);
+        mode.setColour(juce::ComboBox::textColourId, text);
+        mode.addItemList(p.mode->choices, 1);
+        attachment.emplace(*p.mode, mode);
+        addAndMakeVisible(mode);
         feedback.setFont(juce::FontOptions(14.0f));
         feedback.setBorderSize({});
         addAndMakeVisible(feedback);
 
-        setSize(424, 202);
+        setSize(424, 228);
         resetField();
         startTimerHz(4);
     }
@@ -72,6 +78,7 @@ public:
         g.setColour(juce::Colour(0xffc3ced8));
         g.setFont(juce::FontOptions(15.0f));
         g.drawText("Source name", 22, 67, 240, 22, juce::Justification::centredLeft);
+        g.drawText("Mode", 22, 154, 240, 22, juce::Justification::centredLeft);
     }
 
     void resized() override
@@ -79,7 +86,7 @@ public:
         field.setBounds(22, 94, 286, 35);
         apply.setBounds(318, 94, 84, 35);
         feedback.setBounds(22, 131, 380, 22);
-        pass.setBounds(18, 154, 380, 30);
+        mode.setBounds(22, 181, 380, 35);
     }
 
 private:
@@ -122,9 +129,9 @@ private:
     PluginProcessor& owner;
     juce::TextEditor field;
     juce::TextButton apply { "Apply" };
-    juce::ToggleButton pass { "Pass audio through to DAW" };
+    juce::ComboBox mode;
     juce::Label feedback;
-    juce::ButtonParameterAttachment attachment;
+    std::optional<juce::ComboBoxParameterAttachment> attachment;
     juce::String lastName, editError;
 };
 }

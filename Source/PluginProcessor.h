@@ -12,7 +12,7 @@ class PluginProcessor final : public juce::AudioProcessor
 {
 public:
     PluginProcessor();
-    juce::AudioParameterBool* const passthrough;
+    juce::AudioParameterChoice* const mode;
     juce::String sourceName() const;
     juce::String sendError() const;
     juce::Result applyName(const juce::String& name, const juce::String& expected = {});
