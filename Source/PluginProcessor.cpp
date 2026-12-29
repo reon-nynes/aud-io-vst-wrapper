@@ -4,10 +4,13 @@
 #include <utility>
 
 static constexpr std::string_view allowed = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789_-";
+static constexpr size_t maxNameLength = 64;
+static constexpr std::string_view sourcePrefix = "AudIO_";
+static constexpr auto defaultSourceName = "AudIO_Source";
 
 static bool validName(std::string_view name)
 {
-    return !name.empty() && name.size() <= 64 && name.front() != '-' && name.front() != '_'
+    return !name.empty() && name.size() <= maxNameLength && name.front() != '-' && name.front() != '_'
         && name.find_first_not_of(allowed) == std::string_view::npos;
 }
 
@@ -22,21 +25,27 @@ static juce::String trackSourceName(const juce::String& track)
             separator = !name.empty();
             continue;
         }
-        if (name.size() + (separator ? 2 : 1) > 64)
+        const auto prefixLength = name.starts_with(sourcePrefix) ? 0 : sourcePrefix.size();
+        if (prefixLength + name.size() + (separator ? 2 : 1) > maxNameLength)
             break;
         if (separator)
             name += '_';
         name += c;
         separator = false;
     }
-    return name.empty() ? juce::String("AudIO") : juce::String(name);
+    if (name.empty())
+        return defaultSourceName;
+    if (!name.starts_with(sourcePrefix))
+        name.insert(0, sourcePrefix);
+    return juce::String(name);
 }
 
 PluginProcessor::PluginProcessor()
     : AudioProcessor(BusesProperties()
           .withInput("Input", juce::AudioChannelSet::stereo(), true)
           .withOutput("Output", juce::AudioChannelSet::stereo(), true)),
-      passthrough(new juce::AudioParameterBool({ "passthrough", 1 }, "Passthrough", true))
+      passthrough(new juce::AudioParameterBool({ "passthrough", 1 }, "Passthrough", true)),
+      assignedName(defaultSourceName)
 {
     addParameter(passthrough);
 }

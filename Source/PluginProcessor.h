@@ -44,7 +44,7 @@ private:
     juce::Result openSender(const juce::String& name);
 
     mutable std::mutex control;
-    juce::String assignedName { "AudIO" };
+    juce::String assignedName;
     std::optional<juce::String> lastTrackName;
     bool explicitName = false;
     bool trackRenameFailed = false;

@@ -8,18 +8,20 @@ A Windows x64 VST3 effect that shares a DAW track with [AudIO](https://github.co
 
 1. Copy the **entire `AudIO Wrapper.vst3` folder** into `C:\Program Files\Common Files\VST3\` or a VST3 directory scanned by your host. The bundle includes the AudIO sender. No separate AudIO DLL is needed.
 2. Rescan plug-ins, insert **AudIO Wrapper** on a track, and run audio through it.
-3. In the receiving app, select the exact source name shown in the plug-in. On insertion, the plug-in uses the track name if the host supplies one. If the source name is busy, AudIO adds a suffix such as `_1`.
+3. In the receiving app, select the exact source name shown in the plug-in. A track named `Bass` starts as `AudIO_Bass` if the host supplies its name. If the source name is busy, AudIO adds a suffix such as `_1`.
 4. Leave **Pass audio through to DAW** checked to keep hearing the track downstream. Uncheck it to send only to AudIO. This silences the DAW output even if sending fails. Host bypass passes audio through and stops sending.
 
 ## Source names
 
-The source follows track renames reported by the host, even with the editor closed. For example, `Lead / Vocals-2` becomes `Lead_Vocals-2`. The plug-in skips leading characters up to the first ASCII letter or digit, keeps letters, digits, hyphens and underscores, and replaces runs of unsupported characters between them with one underscore. Names are limited to 64 characters. If the host supplies no usable name, a new instance starts with `AudIO`.
+The plug-in adds `AudIO_` on insertion and follows track renames reported by the host, even with the editor closed. For example, renaming a track to `Lead / Vocals-2` changes the source to `AudIO_Lead_Vocals-2`. If the cleaned name already starts with `AudIO_`, the plug-in keeps that prefix without adding another. A new instance with no usable track name starts as `AudIO_Source`.
 
-To override the name, type it and click **Apply**. Press Escape or close the editor to discard a draft. The DAW project saves the assigned name and passthrough setting. A manual name stays in effect until the host reports a different track name. After any source rename, select the new name in the receiver.
+The plug-in skips leading characters up to the first ASCII letter or digit, keeps letters, digits, hyphens and underscores, and replaces runs of unsupported characters between them with one underscore. The 64-character limit includes the prefix.
+
+To override the name, type it and click **Apply**. Press Escape or close the editor to discard a draft. The DAW project saves the assigned name and passthrough setting. Manual names and names saved by older versions keep their original spelling until the host reports a different track name. After any source rename, select the new name in the receiver.
 
 Share names are case-sensitive and contain 1–64 ASCII characters. Start with a letter or digit. Subsequent characters may also include `-` and `_`. Invalid edits leave the current source running.
 
-In REAPER, wrap a scripted rename in an undo block so the host notifies the VST3. This Lua example renames the first selected track and sets the source to `Lead_Vocals` if that name is available.
+In REAPER, wrap a scripted rename in an undo block so the host notifies the VST3. This Lua example renames the first selected track and sets the source to `AudIO_Lead_Vocals` if that name is available.
 
 ```lua
 local track = reaper.GetSelectedTrack(0, 0)
@@ -46,7 +48,7 @@ cmake --build build --config Release --target AudIoWrapper_VST3 --parallel
 
 Find the bundle in `build/AudIoWrapper_artefacts/Release/VST3/AudIO Wrapper.vst3`. The first configure downloads [JUCE 9.0.7](https://github.com/juce-framework/JUCE/releases/tag/9.0.7). The build statically links the pinned [AudIO submodule](external/aud-io) and includes its [MIT notice](external/aud-io/LICENSE) in the bundle.
 
-The **Source.tar.gz** release asset includes both dependencies. To build from that archive, skip the Git step and add `"-DFETCHCONTENT_SOURCE_DIR_JUCE=$PWD/juce-src"` to the configure command. To reproduce a specific release, pass its numeric version with `"-DAUDIO_WRAPPER_VERSION=0.1.1"`, replacing `0.1.1` as needed.
+The **Source.tar.gz** release asset includes both dependencies. To build from that archive, skip the Git step and add `"-DFETCHCONTENT_SOURCE_DIR_JUCE=$PWD/juce-src"` to the configure command. To reproduce a specific release, pass its numeric version with `"-DAUDIO_WRAPPER_VERSION=0.1.2"`, replacing `0.1.2` as needed.
 
 ## Test
 

@@ -10,7 +10,7 @@
 static void testNamesAndState(const juce::String& name)
 {
     PluginProcessor first, second;
-    CHECK(first.sourceName() == "AudIO");
+    CHECK(first.sourceName() == "AudIO_Source");
     CHECK(first.passthrough->get());
     CHECK(first.applyName(name).wasOk());
     CHECK(second.applyName(name).wasOk());
@@ -67,21 +67,26 @@ static void testTrackNames(const juce::String& name)
 {
     PluginProcessor processor;
     processor.updateTrackProperties({ .colourARGB = 0xffabcdef });
-    CHECK(processor.sourceName() == "AudIO");
+    CHECK(processor.sourceName() == "AudIO_Source");
     processor.updateTrackProperties({ .name = "  --Lead /  Vocals-2! " });
-    CHECK(processor.sourceName() == "Lead_Vocals-2");
+    CHECK(processor.sourceName() == "AudIO_Lead_Vocals-2");
     processor.updateTrackProperties({ .name = "01_Kick--In" });
-    CHECK(processor.sourceName() == "01_Kick--In");
+    CHECK(processor.sourceName() == "AudIO_01_Kick--In");
+    processor.updateTrackProperties({ .name = "AudIO_Main Bus" });
+    CHECK(processor.sourceName() == "AudIO_Main_Bus");
+    const auto longest = "AudIO_" + juce::String::repeatedString("z", 58);
     processor.updateTrackProperties({ .name = juce::String::repeatedString("z", 90) });
-    CHECK(processor.sourceName() == juce::String::repeatedString("z", 64));
-    const auto prefix = juce::String::repeatedString("a", 63);
-    processor.updateTrackProperties({ .name = prefix + " / more" });
-    CHECK(processor.sourceName() == prefix);
+    CHECK(processor.sourceName() == longest);
+    processor.updateTrackProperties({ .name = longest + "more" });
+    CHECK(processor.sourceName() == longest);
+    const auto almostFull = juce::String::repeatedString("a", 57);
+    processor.updateTrackProperties({ .name = almostFull + " / more" });
+    CHECK(processor.sourceName() == "AudIO_" + almostFull);
     processor.updateTrackProperties({ .name = juce::String::charToString(0x97f3) + " --" });
-    CHECK(processor.sourceName() == "AudIO");
+    CHECK(processor.sourceName() == "AudIO_Source");
 
     const auto track = name + " Bass";
-    const auto source = name + "_Bass";
+    const auto source = "AudIO_" + name + "_Bass";
     processor.prepareToPlay(0, 256);
     processor.updateTrackProperties({ .name = track });
     CHECK(processor.sendError().isNotEmpty());
@@ -106,16 +111,17 @@ static void testTrackNames(const juce::String& name)
     CHECK(processor.sourceName() == source);
     CHECK(!aud_io::get_source(name.toStdString()));
     processor.updateTrackProperties({ .name = name + " Keys" });
-    CHECK(aud_io::get_source((name + "_Keys").toStdString()));
+    CHECK(!aud_io::get_source(source.toStdString()));
+    CHECK(aud_io::get_source(("AudIO_" + name + "_Keys").toStdString()));
 
     PluginProcessor restored;
     restored.setStateInformation(saved.getData(), (int) saved.getSize());
     restored.updateTrackProperties({ .name = track });
     CHECK(restored.sourceName() == name);
     restored.updateTrackProperties({ .name = "Backing Vocals" });
-    CHECK(restored.sourceName() == "Backing_Vocals");
+    CHECK(restored.sourceName() == "AudIO_Backing_Vocals");
     restored.updateTrackProperties({ .name = "" });
-    CHECK(restored.sourceName() == "AudIO");
+    CHECK(restored.sourceName() == "AudIO_Source");
 }
 
 static float sample(int frame, int channel)
